@@ -6,6 +6,30 @@
 
 ## Deutsche Release Notes
 
+### v0.8.9 (2026-12-25)
+
+#### Sicherheit
+- **Go 1.26.12 und aktuelle Abhängigkeiten**: Das Linux-Binary von v0.8.8 enthielt laut `govulncheck` 23 bekannte Schwachstellen, die meisten in der Go-Standardbibliothek (`net/http`, `crypto/tls`). v0.8.9 meldet keine mehr. Aktualisiert wurden runc 1.4.5, cgroups 0.1.0, go-dockerclient 1.13.3, klauspost/compress 1.20.5 und moby/go-archive 0.3.3; das Docker-Base-Image ist neu gepinnt
+- **Mehr Secrets werden maskiert** (`redact/`): Die Detailansicht und der Debug-Dump verdecken jetzt auch `*_PASS`, `*_PWD`, `*_KEY`, Salts und Webhooks, URLs mit reinem Passwort oder Token (`redis://:pass@host`, `https://token@host`) sowie Verbindungsstrings wie `Server=db;Password=...`. Werte mit Semikolon werden vollständig verdeckt, bisher blieb der Teil nach dem Semikolon lesbar
+
+#### Bugfixes
+- **Datenrennen behoben**: Docker-Ereignisse und Messwerte wurden geschrieben, während die Oberfläche dieselben Daten las und zeichnete. Das konnte ctop jederzeit hart beenden
+- **Log-Ansicht**: Zwei schnelle Tastendrücke beim Schließen ließen ctop einfrieren oder abstürzen. Bei Connectoren ohne Log-Unterstützung (runC) erscheint jetzt eine Meldung statt eines Absturzes
+- **Konfiguration**: ctop startete nicht mehr, wenn nur Spalten mit fester Breite aktiv waren (z. B. Status, Name und ID) oder die Datei unbekannte Spalten oder Sortierfelder enthielt. Jetzt startet es in allen diesen Fällen
+- **Filter**: Ein ungültiger regulärer Ausdruck, etwa `-f '('`, wird als normaler Text gesucht statt ctop zu beenden
+- **Shell**: Eine nicht erlaubte Shell (z. B. `--shell /bin/ash`) führt zu einer Fehlermeldung, bisher blieb die Oberfläche unbenutzbar zurück
+- **Kleine Terminals**: Keine Abstürze mehr bei wenigen Zeilen Höhe
+- **Debug-Modus**: Die Taste `D` ohne ausgewählten Container stürzt nicht mehr ab, und eine Verbindung zum Debug-Socket blockiert ctop nicht mehr. Bei Abstürzen wird wieder die eigentliche Ursache angezeigt
+
+#### Dokumentation
+- **Installation per Download**: Die Links im README zeigten auf eine nicht mehr vorhandene Datei. Sie sind jetzt an ein festes Release gebunden, und das Binary wird nur bei passender SHA-256-Prüfsumme installiert
+
+#### Intern
+- Neues Paket `render` als einziger Weg, auf das Terminal zu zeichnen; gemeinsamer Start/Stopp-Ablauf der Collectoren in `connector/collector/lifecycle.go`
+- Tests in zehn statt zwei Paketen; die CI führt sie mit dem Race-Detektor aus und verwendet immer den neuesten Patch von Go 1.26
+
+---
+
 ### v0.8.8 (2026-07-03)
 
 #### Sicherheit
@@ -124,6 +148,30 @@ Erster Release des gepflegten Forks von [bcicen/ctop](https://github.com/bcicen/
 ---
 
 ## English Release Notes
+
+### v0.8.9 (2026-12-25)
+
+#### Security
+- **Go 1.26.12 and current dependencies**: according to `govulncheck`, the Linux binary of v0.8.8 contained 23 known vulnerabilities, most of them in the Go standard library (`net/http`, `crypto/tls`). v0.8.9 reports none. Updated: runc 1.4.5, cgroups 0.1.0, go-dockerclient 1.13.3, klauspost/compress 1.20.5 and moby/go-archive 0.3.3; the Docker base image is pinned to a new digest
+- **More secrets are masked** (`redact/`): the single view and the debug dump now also hide `*_PASS`, `*_PWD`, `*_KEY`, salts and webhooks, URLs with only a password or token (`redis://:pass@host`, `https://token@host`) and connection strings such as `Server=db;Password=...`. Values containing a semicolon are hidden completely; previously the part after the semicolon stayed readable
+
+#### Bug Fixes
+- **Data races fixed**: Docker events and metrics were written while the UI was reading and drawing the same data, which could terminate ctop at any time
+- **Log view**: two quick key presses while closing it froze or crashed ctop. Connectors without log support (runC) now show a message instead of crashing
+- **Configuration**: ctop did not start if only fixed-width columns were enabled (e.g. status, name and ID), or if the file contained unknown columns or sort fields. It now starts in all of these cases
+- **Filter**: an invalid regular expression such as `-f '('` is searched as plain text instead of terminating ctop
+- **Shell**: a shell that is not allowed (e.g. `--shell /bin/ash`) results in an error message; previously the UI was left unusable
+- **Small terminals**: no more crashes with only a few lines of height
+- **Debug mode**: key `D` without a selected container no longer crashes, and connecting to the debug socket no longer blocks ctop. After a crash the actual cause is shown again
+
+#### Documentation
+- **Installation by download**: the links in the README pointed to a file that no longer exists. They are now bound to a specific release, and the binary is installed only if its SHA-256 checksum matches
+
+#### Internal
+- New `render` package as the only way to draw to the terminal; shared start/stop handling of the collectors in `connector/collector/lifecycle.go`
+- Tests in ten packages instead of two; CI runs them with the race detector and always uses the latest Go 1.26 patch release
+
+---
 
 ### v0.8.8 (2026-07-03)
 

@@ -48,7 +48,7 @@ Die neuesten Binaries gibt es auf der [Releases-Seite](https://github.com/eqms/c
 
 ```bash
 # Gewünschte Version, siehe Releases-Seite
-VERSION=0.8.8
+VERSION=0.8.9
 # linux-amd64, linux-arm64, darwin-arm64 (Apple Silicon) oder darwin-amd64 (Intel)
 PLATFORM=linux-amd64
 
@@ -64,8 +64,8 @@ shasum -a 256 --ignore-missing -c sha256sums.txt &&
 > **macOS Hinweis**: Beim Download über einen Browser setzt macOS das Quarantine-Flag, wodurch Gatekeeper die Ausführung blockiert. Abhilfe:
 > ```bash
 > # Quarantine-Flag entfernen
-> xattr -d com.apple.quarantine ./ctop-0.8.8-darwin-arm64
-> chmod +x ./ctop-0.8.8-darwin-arm64
+> xattr -d com.apple.quarantine ./ctop-0.8.9-darwin-arm64
+> chmod +x ./ctop-0.8.9-darwin-arm64
 > ```
 > Bei Installation per `curl` (wie oben) wird kein Quarantine-Flag gesetzt.
 
@@ -248,7 +248,7 @@ Get the latest binaries from the [Releases page](https://github.com/eqms/ctop/re
 
 ```bash
 # Version to install, see the Releases page
-VERSION=0.8.8
+VERSION=0.8.9
 # linux-amd64, linux-arm64, darwin-arm64 (Apple Silicon) or darwin-amd64 (Intel)
 PLATFORM=linux-amd64
 
@@ -264,8 +264,8 @@ shasum -a 256 --ignore-missing -c sha256sums.txt &&
 > **macOS Note**: When downloading via a browser, macOS sets the quarantine flag and Gatekeeper blocks execution. Fix:
 > ```bash
 > # Remove quarantine flag
-> xattr -d com.apple.quarantine ./ctop-0.8.8-darwin-arm64
-> chmod +x ./ctop-0.8.8-darwin-arm64
+> xattr -d com.apple.quarantine ./ctop-0.8.9-darwin-arm64
+> chmod +x ./ctop-0.8.9-darwin-arm64
 > ```
 > When installing via `curl` (as shown above), no quarantine flag is set.
 
