@@ -64,7 +64,8 @@ func (rb *ringBuffer) subscribe() chan string {
 	rb.mu.Lock()
 	defer rb.mu.Unlock()
 
-	ch := make(chan string, 64)
+	// room for the whole replay, nobody reads before subscribe returns
+	ch := make(chan string, len(rb.buf)+64)
 
 	// send existing messages first
 	if rb.full {
@@ -160,6 +161,8 @@ type CTopLogger struct {
 	logFile *os.File
 	sLog    []statusMsg
 	done    chan struct{}
+
+	exitOnce sync.Once
 }
 
 // Convenience logging methods (matching the old op/go-logging API)
@@ -271,14 +274,18 @@ func (c *CTopLogger) untail(ch chan string) {
 	c.ring.unsubscribe(ch)
 }
 
+// Exit ends logging. Only the first call has an effect: a panic in main runs
+// into it twice, by the deferred shutdown and by the recover handler.
 func (c *CTopLogger) Exit() {
-	close(c.done)
-	// give listeners a moment to drain
-	time.Sleep(100 * time.Millisecond)
-	if c.logFile != nil {
-		_ = c.logFile.Close()
-	}
-	StopServer()
+	c.exitOnce.Do(func() {
+		close(c.done)
+		// give listeners a moment to drain
+		time.Sleep(100 * time.Millisecond)
+		if c.logFile != nil {
+			_ = c.logFile.Close()
+		}
+		StopServer()
+	})
 }
 
 func debugMode() bool       { return os.Getenv("CTOP_DEBUG") == "1" }

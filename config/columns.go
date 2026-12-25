@@ -111,13 +111,21 @@ func EnabledColumns() (a []string) {
 
 // ColumnToggle toggles the enabled status of a given column name
 func ColumnToggle(name string) {
-	col := GlobalColumns[colIndex(name)]
+	lock.Lock()
+	defer lock.Unlock()
+	idx := colIndex(name)
+	if idx < 0 {
+		return
+	}
+	col := GlobalColumns[idx]
 	col.Enabled = !col.Enabled
 	log.Noticef("config change [column-%s]: %t -> %t", col.Name, !col.Enabled, col.Enabled)
 }
 
 // ColumnLeft moves the column with given name up one position, if possible
 func ColumnLeft(name string) {
+	lock.Lock()
+	defer lock.Unlock()
 	idx := colIndex(name)
 	if idx > 0 {
 		swapCols(idx, idx-1)
@@ -126,13 +134,16 @@ func ColumnLeft(name string) {
 
 // ColumnRight moves the column with given name up one position, if possible
 func ColumnRight(name string) {
+	lock.Lock()
+	defer lock.Unlock()
 	idx := colIndex(name)
-	if idx < len(GlobalColumns)-1 {
+	if idx >= 0 && idx < len(GlobalColumns)-1 {
 		swapCols(idx, idx+1)
 	}
 }
 
-// Set Column order and enabled status from one or more provided Column names
+// SetColumns sets column order and enabled status from the provided names.
+// Unknown and repeated names are skipped.
 func SetColumns(names []string) {
 	var (
 		n          int
@@ -144,7 +155,12 @@ func SetColumns(names []string) {
 
 	// add enabled columns by name
 	for _, name := range names {
-		newColumns[n] = popColumn(name)
+		col := popColumn(name)
+		if col == nil {
+			log.Warningf("ignoring unknown or repeated column: %s", quote(name))
+			continue
+		}
+		newColumns[n] = col
 		newColumns[n].Enabled = true
 		n++
 	}
@@ -164,10 +180,11 @@ func SetColumns(names []string) {
 
 func swapCols(i, j int) { GlobalColumns[i], GlobalColumns[j] = GlobalColumns[j], GlobalColumns[i] }
 
+// remove and return column with given name, if any
 func popColumn(name string) *Column {
 	idx := colIndex(name)
 	if idx < 0 {
-		panic("no such column name: " + name)
+		return nil
 	}
 	col := GlobalColumns[idx]
 	GlobalColumns = append(GlobalColumns[:idx], GlobalColumns[idx+1:]...)
