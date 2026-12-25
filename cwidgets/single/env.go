@@ -2,7 +2,6 @@ package single
 
 import (
 	"regexp"
-	"strings"
 
 	"github.com/eqms/ctop/redact"
 	ui "github.com/gizak/termui"
@@ -26,10 +25,10 @@ func NewEnv() *Env {
 	return i
 }
 
+// Set shows the variables packed by redact.JoinEnv, with secrets masked.
 func (w *Env) Set(allEnvs string) {
-	envs := strings.Split(allEnvs, ";")
 	w.Rows = [][]string{}
-	for _, env := range envs {
+	for _, env := range redact.SplitEnv(allEnvs) {
 		match := envPattern.FindStringSubmatch(env)
 		if len(match) == 3 {
 			key := match[1]

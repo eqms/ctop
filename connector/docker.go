@@ -11,6 +11,7 @@ import (
 	"github.com/eqms/ctop/connector/collector"
 	"github.com/eqms/ctop/connector/manager"
 	"github.com/eqms/ctop/container"
+	"github.com/eqms/ctop/redact"
 	api "github.com/fsouza/go-dockerclient"
 )
 
@@ -194,7 +195,7 @@ func (cm *Docker) refresh(c *container.Container) {
 	c.SetMeta("uptime", calcUptime(insp))
 	c.SetMeta("health", insp.State.Health.Status)
 	c.SetMeta("restarts", fmt.Sprintf("%d", insp.RestartCount))
-	c.SetMeta("[ENV-VAR]", strings.Join(insp.Config.Env, ";"))
+	c.SetMeta("[ENV-VAR]", redact.JoinEnv(insp.Config.Env))
 	c.SetState(insp.State.Status)
 }
 
