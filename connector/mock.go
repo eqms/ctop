@@ -5,7 +5,9 @@ package connector
 
 import (
 	"math/rand"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/eqms/ctop/connector/collector"
@@ -18,6 +20,7 @@ import (
 func init() { enabled["mock"] = NewMock }
 
 type Mock struct {
+	lock       sync.RWMutex
 	containers container.Containers
 }
 
@@ -71,6 +74,8 @@ func (cs *Mock) makeContainer(aggression int64, health bool) {
 			}
 		}()
 	}
+	cs.lock.Lock()
+	defer cs.lock.Unlock()
 	cs.containers = append(cs.containers, c)
 }
 
@@ -78,18 +83,23 @@ func (cs *Mock) Loop() {
 	iter := 0
 	for {
 		// Change state for random container
-		if iter%5 == 0 && len(cs.containers) > 0 {
-			randC := cs.containers[rand.Intn(len(cs.containers))]
-			randC.SetState(makeState())
+		if all := cs.snapshot(); iter%5 == 0 && len(all) > 0 {
+			all[rand.Intn(len(all))].SetState(makeState())
 		}
 		iter++
 		time.Sleep(3 * time.Second)
 	}
 }
 
+func (cs *Mock) snapshot() container.Containers {
+	cs.lock.RLock()
+	defer cs.lock.RUnlock()
+	return slices.Clone(cs.containers)
+}
+
 // Get a single container, by ID
 func (cs *Mock) Get(id string) (*container.Container, bool) {
-	for _, c := range cs.containers {
+	for _, c := range cs.snapshot() {
 		if c.Id == id {
 			return c, true
 		}
@@ -99,9 +109,10 @@ func (cs *Mock) Get(id string) (*container.Container, bool) {
 
 // All returns array of all containers, sorted by field
 func (cs *Mock) All() container.Containers {
-	cs.containers.Sort()
-	cs.containers.Filter()
-	return cs.containers
+	all := cs.snapshot()
+	all.Sort()
+	all.Filter()
+	return all
 }
 
 func makeID() string {

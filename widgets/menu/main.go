@@ -3,6 +3,7 @@ package menu
 import (
 	"sort"
 
+	"github.com/eqms/ctop/render"
 	ui "github.com/gizak/termui"
 )
 
@@ -124,14 +125,14 @@ func (m *Menu) Buffer() ui.Buffer {
 func (m *Menu) Up() {
 	if m.cursorPos > 0 {
 		m.cursorPos--
-		ui.Render(m)
+		render.Render(m)
 	}
 }
 
 func (m *Menu) Down() {
 	if m.cursorPos < (len(m.items) - 1) {
 		m.cursorPos++
-		ui.Render(m)
+		render.Render(m)
 	}
 }
 
@@ -141,7 +142,7 @@ func (m *Menu) refresh() {
 		sort.Sort(m.items)
 	}
 	m.calcSize()
-	ui.Render(m)
+	render.Render(m)
 }
 
 // Set width and height based on menu items

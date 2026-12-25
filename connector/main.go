@@ -61,6 +61,13 @@ func (cs *ConnectorSuper) setError(err error) {
 	cs.err = err
 }
 
+func (cs *ConnectorSuper) setConn(conn Connector) {
+	cs.lock.Lock()
+	defer cs.lock.Unlock()
+	cs.conn = conn
+	cs.err = nil
+}
+
 func (cs *ConnectorSuper) loop() {
 	const interval = 3
 	for {
@@ -73,12 +80,11 @@ func (cs *ConnectorSuper) loop() {
 			log.Errorf("retrying in %ds", interval)
 			time.Sleep(interval * time.Second)
 		} else {
-			cs.conn = conn
-			cs.setError(nil)
+			cs.setConn(conn)
 			log.Infof("successfully initialized connector")
 
 			// wait until connection closed
-			cs.conn.Wait()
+			conn.Wait()
 			cs.setError(fmt.Errorf("attempting to reconnect"))
 			log.Infof("connector closed")
 		}

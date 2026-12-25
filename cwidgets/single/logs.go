@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/eqms/ctop/models"
+	"github.com/eqms/ctop/render"
 	ui "github.com/gizak/termui"
 )
 
@@ -44,17 +45,17 @@ type Logs struct {
 
 func NewLogs(stream chan models.Log) *Logs {
 	p := ui.NewList()
-	p.Y = ui.TermHeight() / 2
+	p.Y = render.TermHeight() / 2
 	p.X = 0
-	p.Height = ui.TermHeight() - p.Y
-	p.Width = ui.TermWidth()
+	p.Height = render.TermHeight() - p.Y
+	p.Width = render.TermWidth()
 	//p.Overflow = "wrap"
 	p.ItemFgColor = ui.ThemeAttr("par.text.fg")
 	i := &Logs{p, NewLogLines(4098)}
 	go func() {
 		for line := range stream {
 			i.lines.add(line)
-			ui.Render(i)
+			render.Render(i)
 		}
 	}()
 	return i

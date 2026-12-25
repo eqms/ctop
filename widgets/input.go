@@ -3,6 +3,7 @@ package widgets
 import (
 	"strings"
 
+	"github.com/eqms/ctop/render"
 	ui "github.com/gizak/termui"
 )
 
@@ -19,7 +20,7 @@ type Input struct {
 	MaxLen      int
 	TextFgColor ui.Attribute
 	TextBgColor ui.Attribute
-	stream      chan string // stream text as it changes
+	OnChange    func(string) // called with the new text after each edit
 	padding     Padding
 }
 
@@ -64,9 +65,10 @@ func (i *Input) Buffer() ui.Buffer {
 	return buf
 }
 
-func (i *Input) Stream() chan string {
-	i.stream = make(chan string)
-	return i.stream
+func (i *Input) changed() {
+	if i.OnChange != nil {
+		i.OnChange(i.Data)
+	}
 }
 
 func (i *Input) KeyPress(e ui.Event) {
@@ -75,9 +77,9 @@ func (i *Input) KeyPress(e ui.Event) {
 		idx := len(i.Data) - 1
 		if idx > -1 {
 			i.Data = i.Data[0:idx]
-			i.stream <- i.Data
+			i.changed()
 		}
-		ui.Render(i)
+		render.Render(i)
 		return
 	}
 	if len(i.Data) >= i.MaxLen {
@@ -85,8 +87,8 @@ func (i *Input) KeyPress(e ui.Event) {
 	}
 	if strings.Contains(input_chars, ch) {
 		i.Data += ch
-		i.stream <- i.Data
-		ui.Render(i)
+		i.changed()
+		render.Render(i)
 	}
 }
 

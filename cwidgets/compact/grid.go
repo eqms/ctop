@@ -1,6 +1,7 @@
 package compact
 
 import (
+	"github.com/eqms/ctop/render"
 	ui "github.com/gizak/termui"
 )
 
@@ -46,7 +47,13 @@ func (cg *CompactGrid) GetHeight() int { return len(cg.Rows) + cg.header.Height 
 func (cg *CompactGrid) SetX(x int)     { cg.X = x }
 func (cg *CompactGrid) SetY(y int)     { cg.Y = y }
 func (cg *CompactGrid) SetWidth(w int) { cg.Width = w }
-func (cg *CompactGrid) MaxRows() int   { return ui.TermHeight() - cg.header.Height - cg.Y }
+
+// MaxRows returns the number of rows per page, at least one
+func (cg *CompactGrid) MaxRows() int { return cg.maxRows(render.TermHeight()) }
+
+func (cg *CompactGrid) maxRows(termHeight int) int {
+	return max(1, termHeight-cg.header.Height-cg.Y)
+}
 
 // calculate and return per-column width
 func (cg *CompactGrid) calcWidths() []int {
@@ -60,6 +67,10 @@ func (cg *CompactGrid) calcWidths() []int {
 		if w.FixedWidth() == 0 {
 			autoCols++
 		}
+	}
+
+	if autoCols == 0 {
+		return colWidths
 	}
 
 	spacing := colSpacing * len(cg.cols)

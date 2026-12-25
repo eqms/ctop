@@ -1,6 +1,8 @@
 package compact
 
 import (
+	"sync"
+
 	"github.com/eqms/ctop/config"
 	"github.com/eqms/ctop/logging"
 	"github.com/eqms/ctop/models"
@@ -19,7 +21,9 @@ type RowBufferer interface {
 	Buffer() ui.Buffer
 }
 
+// CompactRow is updated by connector goroutines while the UI draws it.
 type CompactRow struct {
+	mu     sync.Mutex
 	Bg     *RowBg
 	Cols   []CompactCol
 	X, Y   int
@@ -38,12 +42,18 @@ func NewCompactRow() *CompactRow {
 }
 
 func (row *CompactRow) SetMeta(m models.Meta) {
+	row.mu.Lock()
+	defer row.mu.Unlock()
+
 	for _, w := range row.Cols {
 		w.SetMeta(m)
 	}
 }
 
 func (row *CompactRow) SetMetrics(m models.Metrics) {
+	row.mu.Lock()
+	defer row.mu.Unlock()
+
 	for _, w := range row.Cols {
 		w.SetMetrics(m)
 	}
@@ -51,6 +61,9 @@ func (row *CompactRow) SetMetrics(m models.Metrics) {
 
 // Set gauges, counters, etc. to default unread values
 func (row *CompactRow) Reset() {
+	row.mu.Lock()
+	defer row.mu.Unlock()
+
 	for _, w := range row.Cols {
 		w.Reset()
 	}
@@ -61,6 +74,9 @@ func (row *CompactRow) GetHeight() int { return row.Height }
 //func (row *CompactRow) SetX(x int)     { row.X = x }
 
 func (row *CompactRow) SetY(y int) {
+	row.mu.Lock()
+	defer row.mu.Unlock()
+
 	if y == row.Y {
 		return
 	}
@@ -73,6 +89,9 @@ func (row *CompactRow) SetY(y int) {
 }
 
 func (row *CompactRow) SetWidths(totalWidth int, widths []int) {
+	row.mu.Lock()
+	defer row.mu.Unlock()
+
 	x := row.X
 
 	row.Bg.SetX(x)
@@ -86,6 +105,9 @@ func (row *CompactRow) SetWidths(totalWidth int, widths []int) {
 }
 
 func (row *CompactRow) Buffer() ui.Buffer {
+	row.mu.Lock()
+	defer row.mu.Unlock()
+
 	buf := ui.NewBuffer()
 	buf.Merge(row.Bg.Buffer())
 	for _, w := range row.Cols {
@@ -94,8 +116,25 @@ func (row *CompactRow) Buffer() ui.Buffer {
 	return buf
 }
 
+// cursorCol returns the column marking the selected row: the second one, next
+// to the status indicator, or the only one there is.
+func (row *CompactRow) cursorCol() CompactCol {
+	switch len(row.Cols) {
+	case 0:
+		return nil
+	case 1:
+		return row.Cols[0]
+	}
+	return row.Cols[1]
+}
+
 func (row *CompactRow) Highlight() {
-	row.Cols[1].Highlight()
+	row.mu.Lock()
+	defer row.mu.Unlock()
+
+	if col := row.cursorCol(); col != nil {
+		col.Highlight()
+	}
 	if config.GetSwitchVal("fullRowCursor") {
 		for _, w := range row.Cols {
 			w.Highlight()
@@ -104,7 +143,12 @@ func (row *CompactRow) Highlight() {
 }
 
 func (row *CompactRow) UnHighlight() {
-	row.Cols[1].UnHighlight()
+	row.mu.Lock()
+	defer row.mu.Unlock()
+
+	if col := row.cursorCol(); col != nil {
+		col.UnHighlight()
+	}
 	if config.GetSwitchVal("fullRowCursor") {
 		for _, w := range row.Cols {
 			w.UnHighlight()

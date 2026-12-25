@@ -27,13 +27,14 @@ func logEvent(e ui.Event) {
 // log container, metrics, and widget state
 func dumpContainer(c *container.Container) {
 	msg := fmt.Sprintf("logging state for container: %s\n", c.Id)
-	for k, v := range c.Meta {
+	for k, v := range c.AllMeta() {
 		if k == "[ENV-VAR]" {
 			v = redact.EnvList(v)
 		}
 		msg += fmt.Sprintf("Meta.%s = %s\n", k, v)
 	}
-	msg += inspect(&c.Metrics)
+	metrics := c.Metrics()
+	msg += inspect(&metrics)
 	log.Infof("%s", msg)
 }
 

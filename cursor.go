@@ -5,7 +5,7 @@ import (
 
 	"github.com/eqms/ctop/connector"
 	"github.com/eqms/ctop/container"
-	ui "github.com/gizak/termui"
+	"github.com/eqms/ctop/render"
 )
 
 type GridCursor struct {
@@ -121,7 +121,7 @@ func (gc *GridCursor) Up() {
 	next.Widgets.Highlight()
 
 	gc.ScrollPage()
-	ui.Render(cGrid)
+	render.Render(cGrid)
 }
 
 func (gc *GridCursor) Down() {
@@ -140,7 +140,7 @@ func (gc *GridCursor) Down() {
 	next.Widgets.Highlight()
 
 	gc.ScrollPage()
-	ui.Render(cGrid)
+	render.Render(cGrid)
 }
 
 func (gc *GridCursor) PgUp() {
@@ -163,7 +163,7 @@ func (gc *GridCursor) PgUp() {
 	next.Widgets.Highlight()
 
 	cGrid.Align()
-	ui.Render(cGrid)
+	render.Render(cGrid)
 }
 
 func (gc *GridCursor) PgDown() {
@@ -186,7 +186,7 @@ func (gc *GridCursor) PgDown() {
 	next.Widgets.Highlight()
 
 	cGrid.Align()
-	ui.Render(cGrid)
+	render.Render(cGrid)
 }
 
 // number of pages at current row count and term height

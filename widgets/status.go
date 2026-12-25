@@ -1,6 +1,7 @@
 package widgets
 
 import (
+	"github.com/eqms/ctop/render"
 	ui "github.com/gizak/termui"
 )
 
@@ -43,7 +44,7 @@ func (sl *StatusLine) Display() {
 		}
 	})
 
-	ui.Render(sl)
+	render.Render(sl)
 	ui.Loop()
 }
 
@@ -68,11 +69,11 @@ func (sl *StatusLine) Buffer() ui.Buffer {
 }
 
 func (sl *StatusLine) Align() {
-	sl.bg.SetWidth(ui.TermWidth() - 1)
-	sl.Message.SetWidth(ui.TermWidth() - 2)
+	sl.bg.SetWidth(render.TermWidth() - 1)
+	sl.Message.SetWidth(render.TermWidth() - 2)
 
-	sl.bg.Y = ui.TermHeight() - 1
-	sl.Message.Y = ui.TermHeight() - 1
+	sl.bg.Y = render.TermHeight() - 1
+	sl.Message.Y = render.TermHeight() - 1
 }
 
 func (sl *StatusLine) Height() int { return statusHeight }

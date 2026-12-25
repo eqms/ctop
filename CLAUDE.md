@@ -14,7 +14,7 @@ make build-all       # 5-platform cross-compile into _build/ with sha256sums.txt
 make run-dev         # build with CTOP_DEBUG=1 and run — enables the debug log server
 make image           # docker build
 
-go test ./...        # unit tests. widgets/view_test.go and redact/redact_test.go exist today
+go test -race ./...  # unit tests; CI runs them with the race detector too
 golangci-lint run --timeout=5m   # local config is v2 (version: "2" at the top of .golangci.yml)
 GOOS=linux go build ./...        # REQUIRED before touching connector/runc.go — see below
 ```
@@ -54,6 +54,8 @@ The `VERSION` file is the single source of truth. `main.go` reads its value via 
 ### The render loop is termui + termbox, not Bubble Tea (yet)
 
 `main.go` holds package-level globals: `cursor`, `cGrid`, `header`, `status`, `errView`, `log`. They are initialised once and mutated in place. Every file in this repo that renders to the terminal imports both `ui "github.com/gizak/termui"` and `tm "github.com/nsf/termbox-go"` — they are not interchangeable, one is the widget lib and the other is the raw terminal backend. Event handling is `ui.Handle("/sys/kbd/...", fn)` wired up in `grid.go`, `menus.go`, `cursor.go`.
+
+**Draw only through the `render` package** (`render.Render`, `render.Clear`, `render.TermWidth/TermHeight`), never `ui.Render` or `tm.Clear` directly: termui draws in a goroutine of its own and races with the next frame. Connector goroutines write to containers and widgets while the UI reads them, so container state is only reachable through locked accessors (`GetMeta`, `AllMeta`, `Metrics()`), and `CompactRow`, `Single` and `TextView` carry their own mutex.
 
 **Both UI libraries are dead upstream.** `_docs/bubbletea-migration-plan.md` is the agreed 6-phase plan to replace them with Charm's Bubble Tea + Lipgloss + Bubbles. Until that migration starts, keep the termui patterns — do not introduce Bubble Tea piecemeal.
 

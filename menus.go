@@ -3,10 +3,13 @@ package main
 import (
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/eqms/ctop/config"
+	"github.com/eqms/ctop/connector/collector"
 	"github.com/eqms/ctop/container"
+	"github.com/eqms/ctop/render"
 	"github.com/eqms/ctop/widgets"
 	"github.com/eqms/ctop/widgets/menu"
 	ui "github.com/gizak/termui"
@@ -36,7 +39,7 @@ var helpDialog = []menu.Item{
 }
 
 func HelpMenu() MenuFn {
-	tm.Clear(tm.ColorDefault, tm.ColorDefault)
+	render.Clear()
 	ui.DefaultEvtStream.ResetHandlers()
 	defer ui.DefaultEvtStream.ResetHandlers()
 
@@ -44,8 +47,8 @@ func HelpMenu() MenuFn {
 	m.BorderLabel = "Help"
 	m.AddItems(helpDialog...)
 	ui.Handle("/sys/wnd/resize", func(e ui.Event) {
-		tm.Clear(tm.ColorDefault, tm.ColorDefault)
-		ui.Render(m)
+		render.Clear()
+		render.Render(m)
 	})
 	ui.Handle("/sys/kbd/", func(ui.Event) {
 		ui.StopLoop()
@@ -60,19 +63,15 @@ func FilterMenu() MenuFn {
 
 	i := widgets.NewInput()
 	i.BorderLabel = "Filter"
-	i.SetY(ui.TermHeight() - i.Height)
+	i.SetY(render.TermHeight() - i.Height)
 	i.Data = config.GetVal("filterStr")
-	ui.Render(i)
+	render.Render(i)
 
 	// refresh container rows on input
-	stream := i.Stream()
-	go func() {
-		for s := range stream {
-			config.Update("filterStr", s)
-			_ = RefreshDisplay()
-			ui.Render(i)
-		}
-	}()
+	i.OnChange = func(filter string) {
+		config.Update("filterStr", filter)
+		_ = RefreshDisplay()
+	}
 
 	i.InputHandlers()
 	ui.Handle("/sys/kbd/<escape>", func(ui.Event) {
@@ -88,7 +87,7 @@ func FilterMenu() MenuFn {
 }
 
 func SortMenu() MenuFn {
-	tm.Clear(tm.ColorDefault, tm.ColorDefault)
+	render.Clear()
 	ui.DefaultEvtStream.ResetHandlers()
 	defer ui.DefaultEvtStream.ResetHandlers()
 
@@ -113,7 +112,7 @@ func SortMenu() MenuFn {
 		ui.StopLoop()
 	})
 
-	ui.Render(m)
+	render.Render(m)
 	ui.Loop()
 	return nil
 }
@@ -125,7 +124,7 @@ func ColumnsMenu() MenuFn {
 		padding     = 2
 	)
 
-	tm.Clear(tm.ColorDefault, tm.ColorDefault)
+	render.Clear()
 	ui.DefaultEvtStream.ResetHandlers()
 	defer ui.DefaultEvtStream.ResetHandlers()
 
@@ -196,7 +195,7 @@ func ColumnsMenu() MenuFn {
 		ui.StopLoop()
 	})
 
-	ui.Render(m)
+	render.Render(m)
 	ui.Loop()
 	return nil
 }
@@ -219,28 +218,28 @@ func ContainerMenu() MenuFn {
 		menu.Item{Val: "logs", Label: "[l] log view"},
 	}
 
-	if c.Meta["state"] == "running" {
+	if c.GetMeta("state") == "running" {
 		items = append(items, menu.Item{Val: "stop", Label: "[s] stop"})
 		items = append(items, menu.Item{Val: "pause", Label: "[p] pause"})
 		items = append(items, menu.Item{Val: "restart", Label: "[r] restart"})
 		items = append(items, menu.Item{Val: "stopremove", Label: "[X] stop + remove"})
 		items = append(items, menu.Item{Val: "exec", Label: "[e] exec shell"})
-		if c.Meta["Web Port"] != "" {
+		if c.GetMeta("Web Port") != "" {
 			items = append(items, menu.Item{Val: "browser", Label: "[w] open in browser"})
 		}
 	}
-	if c.Meta["state"] == "exited" || c.Meta["state"] == "created" {
+	if c.GetMeta("state") == "exited" || c.GetMeta("state") == "created" {
 		items = append(items, menu.Item{Val: "start", Label: "[s] start"})
 		items = append(items, menu.Item{Val: "remove", Label: "[R] remove"})
 	}
-	if c.Meta["state"] == "paused" {
+	if c.GetMeta("state") == "paused" {
 		items = append(items, menu.Item{Val: "unpause", Label: "[p] unpause"})
 	}
 	items = append(items, menu.Item{Val: "commit", Label: "[C] commit to image"})
 	items = append(items, menu.Item{Val: "cancel", Label: "[c] cancel"})
 
 	m.AddItems(items...)
-	ui.Render(m)
+	render.Render(m)
 
 	HandleKeys("up", m.Up)
 	HandleKeys("down", m.Down)
@@ -256,9 +255,9 @@ func ContainerMenu() MenuFn {
 		selected = "logs"
 		ui.StopLoop()
 	})
-	if c.Meta["state"] != "paused" {
+	if c.GetMeta("state") != "paused" {
 		ui.Handle("/sys/kbd/s", func(ui.Event) {
-			if c.Meta["state"] == "running" {
+			if c.GetMeta("state") == "running" {
 				selected = "stop"
 			} else {
 				selected = "start"
@@ -266,9 +265,9 @@ func ContainerMenu() MenuFn {
 			ui.StopLoop()
 		})
 	}
-	if c.Meta["state"] != "exited" && c.Meta["state"] != "created" {
+	if c.GetMeta("state") != "exited" && c.GetMeta("state") != "created" {
 		ui.Handle("/sys/kbd/p", func(ui.Event) {
-			if c.Meta["state"] == "paused" {
+			if c.GetMeta("state") == "paused" {
 				selected = "unpause"
 			} else {
 				selected = "pause"
@@ -276,7 +275,7 @@ func ContainerMenu() MenuFn {
 			ui.StopLoop()
 		})
 	}
-	if c.Meta["state"] == "running" {
+	if c.GetMeta("state") == "running" {
 		ui.Handle("/sys/kbd/e", func(ui.Event) {
 			selected = "exec"
 			ui.StopLoop()
@@ -285,7 +284,7 @@ func ContainerMenu() MenuFn {
 			selected = "restart"
 			ui.StopLoop()
 		})
-		if c.Meta["Web Port"] != "" {
+		if c.GetMeta("Web Port") != "" {
 			ui.Handle("/sys/kbd/w", func(ui.Event) {
 				selected = "browser"
 				ui.StopLoop()
@@ -355,13 +354,19 @@ func LogMenu() MenuFn {
 		return nil
 	}
 
+	logCollector := c.Logs()
+	if logCollector == nil {
+		log.StatusErr(fmt.Errorf("logs are not supported by this connector"))
+		return nil
+	}
+
 	ui.DefaultEvtStream.ResetHandlers()
 	defer ui.DefaultEvtStream.ResetHandlers()
 
-	logs, quit := logReader(c)
-	m := widgets.NewTextView(logs)
-	m.BorderLabel = fmt.Sprintf("Logs [%s]", c.GetMeta("name"))
-	ui.Render(m)
+	var stop sync.Once
+	logs, quit := logReader(logCollector)
+	m := widgets.NewTextView(fmt.Sprintf("Logs [%s]", c.GetMeta("name")), logs)
+	render.Render(m)
 
 	ui.Handle("/sys/wnd/resize", func(e ui.Event) {
 		m.Resize()
@@ -370,11 +375,30 @@ func LogMenu() MenuFn {
 		m.Toggle()
 	})
 	ui.Handle("/sys/kbd/", func(ui.Event) {
-		quit <- true
-		ui.StopLoop()
+		// More keys may arrive before the loop has stopped. A second stop
+		// signal would end the main view, and with it the program.
+		stop.Do(func() {
+			close(quit)
+			ui.StopLoop()
+		})
 	})
 	ui.Loop()
 	return nil
+}
+
+// shellCommand returns the command starting a login shell in the container.
+// Shells are validated against a whitelist to prevent arbitrary command execution.
+func shellCommand(shell string) ([]string, error) {
+	switch {
+	case shell == "" || shell == "sh" || shell == "/bin/sh":
+		return []string{
+			"sh", "-c",
+			`if command -v fish >/dev/null 2>&1; then exec fish -l; elif command -v zsh >/dev/null 2>&1; then exec zsh -l; elif command -v bash >/dev/null 2>&1; then exec bash -l; else exec sh -l; fi`,
+		}, nil
+	case !isAllowedShell(shell):
+		return nil, fmt.Errorf("shell not allowed: %s (allowed: sh, bash, zsh, fish, or absolute paths under /bin/ /usr/bin/)", shell)
+	}
+	return []string{shell, "-l"}, nil
 }
 
 func ExecShell() MenuFn {
@@ -383,28 +407,15 @@ func ExecShell() MenuFn {
 		return nil
 	}
 
+	// The shell is configurable via --shell flag, CTOP_SHELL env, or config file.
+	execCmd, err := shellCommand(config.GetVal("shell"))
+	if err != nil {
+		log.StatusErr(err)
+		return nil // back to the grid, which shows the error
+	}
+
 	// Suspend TUI — release terminal for interactive shell
 	ui.Close()
-
-	// Execute a login shell directly in the container.
-	// The shell is configurable via --shell flag, CTOP_SHELL env, or config file.
-	shell := config.GetVal("shell")
-
-	// Validate shell against whitelist to prevent arbitrary command execution
-	if shell != "" && !isAllowedShell(shell) {
-		log.StatusErr(fmt.Errorf("shell not allowed: %s (allowed: sh, bash, zsh, fish, or absolute paths under /bin/ /usr/bin/)", shell))
-		return ContainerMenu
-	}
-
-	var execCmd []string
-	if shell == "/bin/sh" || shell == "sh" || shell == "" {
-		execCmd = []string{
-			"sh", "-c",
-			`if command -v fish >/dev/null 2>&1; then exec fish -l; elif command -v zsh >/dev/null 2>&1; then exec zsh -l; elif command -v bash >/dev/null 2>&1; then exec bash -l; else exec sh -l; fi`,
-		}
-	} else {
-		execCmd = []string{shell, "-l"}
-	}
 
 	if err := c.Exec(execCmd); err != nil {
 		log.StatusErr(err)
@@ -416,7 +427,7 @@ func ExecShell() MenuFn {
 	}
 	tm.SetInputMode(tm.InputAlt)
 	tm.Sync()
-	tm.Clear(tm.ColorDefault, tm.ColorDefault)
+	render.Clear()
 
 	// Hintergrund neu zeichnen bevor das Menü wieder gerendert wird
 	_ = RefreshDisplay()
@@ -430,7 +441,7 @@ func OpenInBrowser() MenuFn {
 		return nil
 	}
 
-	webPort := c.Meta.Get("Web Port")
+	webPort := c.GetMeta("Web Port")
 	if webPort == "" {
 		return nil
 	}
@@ -459,7 +470,7 @@ func Confirm(txt string, fn func()) MenuFn {
 		var response bool
 
 		m.AddItems(items...)
-		ui.Render(m)
+		render.Render(m)
 
 		yes := func() {
 			response = true
@@ -507,9 +518,7 @@ func (t *toggleLog) Toggle(on bool) string {
 	return t.message
 }
 
-func logReader(container *container.Container) (logs chan widgets.ToggleText, quit chan bool) {
-
-	logCollector := container.Logs()
+func logReader(logCollector collector.LogCollector) (logs chan widgets.ToggleText, quit chan bool) {
 	stream := logCollector.Stream()
 	logs = make(chan widgets.ToggleText)
 	quit = make(chan bool)
@@ -545,16 +554,9 @@ func CommitMenu() MenuFn {
 	i := widgets.NewInput()
 	i.BorderLabel = "Commit as Image"
 	i.SetMaxLen(60)
-	i.SetY(ui.TermHeight() - i.Height)
+	i.SetY(render.TermHeight() - i.Height)
 	i.Data = suggested
-	ui.Render(i)
-
-	stream := i.Stream()
-	go func() {
-		for range stream {
-			ui.Render(i)
-		}
-	}()
+	render.Render(i)
 
 	var imageName string
 	i.InputHandlers()

@@ -3,19 +3,19 @@ package main
 import (
 	"github.com/eqms/ctop/config"
 	"github.com/eqms/ctop/cwidgets/single"
+	"github.com/eqms/ctop/render"
 	ui "github.com/gizak/termui"
-	tm "github.com/nsf/termbox-go"
 )
 
 func ShowConnError(err error) (exit bool) {
-	tm.Clear(tm.ColorDefault, tm.ColorDefault)
+	render.Clear()
 	ui.DefaultEvtStream.ResetHandlers()
 	defer ui.DefaultEvtStream.ResetHandlers()
 
 	setErr := func(err error) {
 		errView.Append(err.Error())
 		errView.Append("attempting to reconnect...")
-		ui.Render(errView)
+		render.Render(errView)
 	}
 
 	HandleKeys("exit", func() {
@@ -34,8 +34,8 @@ func ShowConnError(err error) (exit bool) {
 
 	ui.Handle("/sys/wnd/resize", func(e ui.Event) {
 		errView.Resize()
-		tm.Clear(tm.ColorDefault, tm.ColorDefault)
-		ui.Render(errView)
+		render.Clear()
+		render.Render(errView)
 		log.Infof("RESIZE")
 	})
 
@@ -65,7 +65,7 @@ func RedrawRows(clr bool) {
 	}
 
 	if clr {
-		tm.Clear(tm.ColorDefault, tm.ColorDefault)
+		render.Clear()
 		log.Debugf("screen cleared")
 	}
 
@@ -73,9 +73,9 @@ func RedrawRows(clr bool) {
 
 	// Single render call to prevent screen flicker between header and grid draw
 	if config.GetSwitchVal("enableHeader") {
-		ui.Render(header, cGrid)
+		render.Render(header, cGrid)
 	} else {
-		ui.Render(cGrid)
+		render.Render(cGrid)
 	}
 }
 
@@ -85,7 +85,7 @@ func SingleView() MenuFn {
 		return nil
 	}
 
-	tm.Clear(tm.ColorDefault, tm.ColorDefault)
+	render.Clear()
 	ui.DefaultEvtStream.ResetHandlers()
 	defer ui.DefaultEvtStream.ResetHandlers()
 
@@ -93,15 +93,15 @@ func SingleView() MenuFn {
 	c.SetUpdater(ex)
 
 	ex.Align()
-	ui.Render(ex)
+	render.Render(ex)
 
 	HandleKeys("up", ex.Up)
 	HandleKeys("down", ex.Down)
 	ui.Handle("/sys/kbd/", func(ui.Event) { ui.StopLoop() })
 
-	ui.Handle("/timer/1s", func(ui.Event) { ui.Render(ex) })
+	ui.Handle("/timer/1s", func(ui.Event) { render.Render(ex) })
 	ui.Handle("/sys/wnd/resize", func(e ui.Event) {
-		ex.SetWidth(ui.TermWidth())
+		ex.SetWidth(render.TermWidth())
 		ex.Align()
 		log.Infof("resize: width=%v max-rows=%v", ex.Width, cGrid.MaxRows())
 	})
@@ -127,7 +127,7 @@ func Display() bool {
 	var menu MenuFn
 	var connErr error
 
-	cGrid.SetWidth(ui.TermWidth())
+	cGrid.SetWidth(render.TermWidth())
 	ui.DefaultEvtStream.Hook(logEvent)
 
 	// initial draw
@@ -183,7 +183,9 @@ func Display() bool {
 		}
 	})
 	ui.Handle("/sys/kbd/D", func(ui.Event) {
-		dumpContainer(cursor.Selected())
+		if c := cursor.Selected(); c != nil {
+			dumpContainer(c)
+		}
 	})
 	ui.Handle("/sys/kbd/f", func(ui.Event) {
 		menu = FilterMenu
@@ -228,7 +230,7 @@ func Display() bool {
 		header.Align()
 		status.Align()
 		cursor.ScrollPage()
-		cGrid.SetWidth(ui.TermWidth())
+		cGrid.SetWidth(render.TermWidth())
 		log.Infof("resize: width=%v max-rows=%v", cGrid.Width, cGrid.MaxRows())
 		RedrawRows(true)
 	})

@@ -1,7 +1,6 @@
 package container
 
 import (
-	"fmt"
 	"regexp"
 	"sort"
 
@@ -26,24 +25,24 @@ var Sorters = map[string]sortMethod{
 	"name": nameSorter,
 	"cpu": func(c1, c2 *Container) bool {
 		// Use secondary sort method if equal values
-		if c1.CPUUtil == c2.CPUUtil {
+		if c1.Metrics().CPUUtil == c2.Metrics().CPUUtil {
 			return nameSorter(c1, c2)
 		}
-		return c1.CPUUtil > c2.CPUUtil
+		return c1.Metrics().CPUUtil > c2.Metrics().CPUUtil
 	},
 	"mem": func(c1, c2 *Container) bool {
 		// Use secondary sort method if equal values
-		if c1.MemUsage == c2.MemUsage {
+		if c1.Metrics().MemUsage == c2.Metrics().MemUsage {
 			return nameSorter(c1, c2)
 		}
-		return c1.MemUsage > c2.MemUsage
+		return c1.Metrics().MemUsage > c2.Metrics().MemUsage
 	},
 	"mem %": func(c1, c2 *Container) bool {
 		// Use secondary sort method if equal values
-		if c1.MemPercent == c2.MemPercent {
+		if c1.Metrics().MemPercent == c2.Metrics().MemPercent {
 			return nameSorter(c1, c2)
 		}
-		return c1.MemPercent > c2.MemPercent
+		return c1.Metrics().MemPercent > c2.Metrics().MemPercent
 	},
 	"net": func(c1, c2 *Container) bool {
 		sum1 := sumNet(c1)
@@ -56,10 +55,10 @@ var Sorters = map[string]sortMethod{
 	},
 	"pids": func(c1, c2 *Container) bool {
 		// Use secondary sort method if equal values
-		if c1.Pids == c2.Pids {
+		if c1.Metrics().Pids == c2.Metrics().Pids {
 			return nameSorter(c1, c2)
 		}
-		return c1.Pids > c2.Pids
+		return c1.Metrics().Pids > c2.Metrics().Pids
 	},
 	"io": func(c1, c2 *Container) bool {
 		sum1 := sumIO(c1)
@@ -103,7 +102,10 @@ func (a Containers) Sort()         { sort.Sort(a) }
 func (a Containers) Len() int      { return len(a) }
 func (a Containers) Swap(i, j int) { a[i], a[j] = a[j], a[i] }
 func (a Containers) Less(i, j int) bool {
-	f := Sorters[config.GetVal("sortField")]
+	f, ok := Sorters[config.GetVal("sortField")]
+	if !ok { // e.g. from an edited config file
+		f = Sorters["state"]
+	}
 	if config.GetSwitchVal("sortReversed") {
 		return f(a[j], a[i])
 	}
@@ -112,12 +114,15 @@ func (a Containers) Less(i, j int) bool {
 
 func (a Containers) Filter() {
 	filter := config.GetVal("filterStr")
-	re := regexp.MustCompile(fmt.Sprintf(".*%s", filter))
+	re, err := regexp.Compile(filter)
+	if err != nil { // match input that is no valid expression literally
+		re = regexp.MustCompile(regexp.QuoteMeta(filter))
+	}
 
 	for _, c := range a {
 		c.Display = true
 		// Apply name filter
-		if re.FindAllString(c.GetMeta("name"), 1) == nil {
+		if !re.MatchString(c.GetMeta("name")) {
 			c.Display = false
 		}
 		// Apply state filter
@@ -127,6 +132,6 @@ func (a Containers) Filter() {
 	}
 }
 
-func sumNet(c *Container) int64 { return c.NetRx + c.NetTx }
+func sumNet(c *Container) int64 { m := c.Metrics(); return m.NetRx + m.NetTx }
 
-func sumIO(c *Container) int64 { return c.IOBytesRead + c.IOBytesWrite }
+func sumIO(c *Container) int64 { m := c.Metrics(); return m.IOBytesRead + m.IOBytesWrite }

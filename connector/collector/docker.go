@@ -7,75 +7,62 @@ import (
 
 // Docker collector
 type Docker struct {
-	models.Metrics
-	id         string
-	client     *api.Client
-	running    bool
-	stream     chan models.Metrics
-	done       chan bool
-	lastCpu    float64
-	lastSysCpu float64
+	lifecycle
+	id     string
+	client *api.Client
 }
 
 func NewDocker(client *api.Client, id string) *Docker {
-	return &Docker{
-		Metrics: models.Metrics{},
-		id:      id,
-		client:  client,
-	}
+	return &Docker{id: id, client: client}
 }
 
 func (c *Docker) Start() {
-	c.done = make(chan bool)
-	c.stream = make(chan models.Metrics)
-	stats := make(chan *api.Stats)
+	r := c.begin()
+	if r == nil {
+		return
+	}
+	stats := make(chan *api.Stats) // closed by the client when the stream ends
 
 	go func() {
 		opts := api.StatsOptions{
 			ID:     c.id,
 			Stats:  stats,
 			Stream: true,
-			Done:   c.done,
+			Done:   r.stop,
 		}
-		_ = c.client.Stats(opts)
-		c.running = false
+		if err := c.client.Stats(opts); err != nil {
+			log.Warningf("collecting stats for container %s: %s", c.id, err)
+		}
 	}()
 
 	go func() {
-		defer close(c.stream)
+		defer r.finish()
+		var st dockerStats
 		for s := range stats {
-			c.ReadCPU(s)
-			c.ReadMem(s)
-			c.ReadNet(s)
-			c.ReadIO(s)
-			c.stream <- c.Metrics
+			st.ReadCPU(s)
+			st.ReadMem(s)
+			st.ReadNet(s)
+			st.ReadIO(s)
+			r.send(st.Metrics) // keep draining stats when stopped
 		}
 		log.Infof("collector stopped for container: %s", c.id)
 	}()
 
-	c.running = true
 	log.Infof("collector started for container: %s", c.id)
-}
-
-func (c *Docker) Running() bool {
-	return c.running
-}
-
-func (c *Docker) Stream() chan models.Metrics {
-	return c.stream
 }
 
 func (c *Docker) Logs() LogCollector {
 	return NewDockerLogs(c.id, c.client)
 }
 
-// Stop collector
-func (c *Docker) Stop() {
-	c.running = false
-	c.done <- true
+// dockerStats converts the samples of one run into metrics
+type dockerStats struct {
+	models.Metrics
+	lastCpu    float64
+	lastSysCpu float64
 }
 
-func (c *Docker) ReadCPU(stats *api.Stats) {
+func (c *dockerStats) ReadCPU(stats *api.Stats) {
 	ncpus := uint8(stats.CPUStats.OnlineCPUs)
 	if ncpus == 0 {
 		ncpus = uint8(len(stats.CPUStats.CPUUsage.PercpuUsage))
@@ -93,13 +80,13 @@ func (c *Docker) ReadCPU(stats *api.Stats) {
 	c.Pids = int(stats.PidsStats.Current)
 }
 
-func (c *Docker) ReadMem(stats *api.Stats) {
+func (c *dockerStats) ReadMem(stats *api.Stats) {
 	c.MemUsage = int64(stats.MemoryStats.Usage - stats.MemoryStats.Stats.Cache)
 	c.MemLimit = int64(stats.MemoryStats.Limit)
 	c.MemPercent = percent(float64(c.MemUsage), float64(c.MemLimit))
 }
 
-func (c *Docker) ReadNet(stats *api.Stats) {
+func (c *dockerStats) ReadNet(stats *api.Stats) {
 	var rx, tx int64
 	for _, network := range stats.Networks {
 		rx += int64(network.RxBytes)
@@ -108,7 +95,7 @@ func (c *Docker) ReadNet(stats *api.Stats) {
 	c.NetRx, c.NetTx = rx, tx
 }
 
-func (c *Docker) ReadIO(stats *api.Stats) {
+func (c *dockerStats) ReadIO(stats *api.Stats) {
 	var read, write int64
 	for _, blk := range stats.BlkioStats.IOServiceBytesRecursive {
 		if blk.Op == "Read" {

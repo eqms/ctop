@@ -15,20 +15,14 @@ import (
 
 // Runc collector
 type Runc struct {
-	models.Metrics
-	id         string
-	libc       *libcontainer.Container
-	stream     chan models.Metrics
-	done       bool
-	running    bool
-	interval   int // collection interval, in seconds
-	lastCpu    float64
-	lastSysCpu float64
+	lifecycle
+	id       string
+	libc     *libcontainer.Container
+	interval int // collection interval, in seconds
 }
 
 func NewRunc(libc *libcontainer.Container) *Runc {
 	c := &Runc{
-		Metrics:  models.Metrics{},
 		id:       libc.ID(),
 		libc:     libc,
 		interval: 1,
@@ -36,56 +30,51 @@ func NewRunc(libc *libcontainer.Container) *Runc {
 	return c
 }
 
-func (c *Runc) Running() bool {
-	return c.running
-}
-
 func (c *Runc) Start() {
-	c.done = false
-	c.stream = make(chan models.Metrics)
-	go c.run()
-}
-
-func (c *Runc) Stop() {
-	c.running = false
-	c.done = true
-}
-
-func (c *Runc) Stream() chan models.Metrics {
-	return c.stream
+	if r := c.begin(); r != nil {
+		go c.collect(r)
+	}
 }
 
 func (c *Runc) Logs() LogCollector {
 	return nil
 }
 
-func (c *Runc) run() {
-	c.running = true
-	defer close(c.stream)
+func (c *Runc) collect(r *run) {
+	defer r.finish()
 	log.Debugf("collector started for container: %s", c.id)
 
+	var st runcStats
 	for {
 		stats, err := c.libc.Stats()
 		if err != nil {
 			log.Errorf("failed to collect stats for container %s:\n%s", c.id, err)
-			break
+			return
 		}
 
-		c.ReadCPU(stats.CgroupStats)
-		c.ReadMem(stats.CgroupStats)
-		c.ReadNet(stats.Interfaces)
+		st.ReadCPU(stats.CgroupStats)
+		st.ReadMem(stats.CgroupStats)
+		st.ReadNet(stats.Interfaces)
 
-		c.stream <- c.Metrics
-		if c.done {
-			break
+		if !r.send(st.Metrics) {
+			return
 		}
-		time.Sleep(1 * time.Second)
+		select {
+		case <-r.stop:
+			return
+		case <-time.After(time.Duration(c.interval) * time.Second):
+		}
 	}
-
-	c.running = false
 }
 
-func (c *Runc) ReadCPU(stats *cgroups.Stats) {
+// runcStats converts the samples of one run into metrics
+type runcStats struct {
+	models.Metrics
+	lastCpu    float64
+	lastSysCpu float64
+}
+
+func (c *runcStats) ReadCPU(stats *cgroups.Stats) {
 	u := stats.CpuStats.CpuUsage
 	ncpus := uint8(len(u.PercpuUsage))
 	total := float64(u.TotalUsage)
@@ -101,7 +90,7 @@ func (c *Runc) ReadCPU(stats *cgroups.Stats) {
 	c.Pids = int(stats.PidsStats.Current)
 }
 
-func (c *Runc) ReadMem(stats *cgroups.Stats) {
+func (c *runcStats) ReadMem(stats *cgroups.Stats) {
 	c.MemUsage = int64(stats.MemoryStats.Usage.Usage)
 	c.MemLimit = int64(stats.MemoryStats.Usage.Limit)
 	if c.MemLimit > sysMemTotal && sysMemTotal > 0 {
@@ -110,7 +99,7 @@ func (c *Runc) ReadMem(stats *cgroups.Stats) {
 	c.MemPercent = percent(float64(c.MemUsage), float64(c.MemLimit))
 }
 
-func (c *Runc) ReadNet(interfaces []*types.NetworkInterface) {
+func (c *runcStats) ReadNet(interfaces []*types.NetworkInterface) {
 	var rx, tx int64
 	for _, network := range interfaces {
 		rx += int64(network.RxBytes)
@@ -119,7 +108,7 @@ func (c *Runc) ReadNet(interfaces []*types.NetworkInterface) {
 	c.NetRx, c.NetTx = rx, tx
 }
 
-func (c *Runc) ReadIO(stats *cgroups.Stats) {
+func (c *runcStats) ReadIO(stats *cgroups.Stats) {
 	var read, write int64
 	for _, blk := range stats.BlkioStats.IoServiceBytesRecursive {
 		if blk.Op == "Read" {
