@@ -6,7 +6,7 @@
 
 ## Deutsche Release Notes
 
-### v0.8.9 (2026-12-25)
+### v0.8.9 (2026-12-28)
 
 #### Sicherheit
 - **Go 1.26.12 und aktuelle Abhängigkeiten**: Das Linux-Binary von v0.8.8 enthielt laut `govulncheck` 23 bekannte Schwachstellen, die meisten in der Go-Standardbibliothek (`net/http`, `crypto/tls`). v0.8.9 meldet keine mehr. Aktualisiert wurden runc 1.4.5, cgroups 0.1.0, go-dockerclient 1.13.3, klauspost/compress 1.20.5 und moby/go-archive 0.3.3; das Docker-Base-Image ist neu gepinnt
@@ -149,7 +149,7 @@ Erster Release des gepflegten Forks von [bcicen/ctop](https://github.com/bcicen/
 
 ## English Release Notes
 
-### v0.8.9 (2026-12-25)
+### v0.8.9 (2026-12-28)
 
 #### Security
 - **Go 1.26.12 and current dependencies**: according to `govulncheck`, the Linux binary of v0.8.8 contained 23 known vulnerabilities, most of them in the Go standard library (`net/http`, `crypto/tls`). v0.8.9 reports none. Updated: runc 1.4.5, cgroups 0.1.0, go-dockerclient 1.13.3, klauspost/compress 1.20.5 and moby/go-archive 0.3.3; the Docker base image is pinned to a new digest
