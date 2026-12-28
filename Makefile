@@ -2,6 +2,8 @@ NAME=ctop
 VERSION=$(shell cat VERSION)
 BUILD=$(shell git rev-parse --short HEAD)
 LD_FLAGS="-w -X main.version=$(VERSION) -X main.build=$(BUILD)"
+# Checkout of github.com/eqms/homebrew-ctop, override with TAP_DIR=<path>
+TAP_DIR?=../../homebrew-ctop
 
 clean:
 	rm -rf _build/ release/
@@ -34,9 +36,10 @@ release:
 	gh release create v$(VERSION) -d -t v$(VERSION) *
 
 update-homebrew:
-	@cp homebrew-tap/Formula/ctop.rb ../homebrew-ctop/Formula/ctop.rb
-	@cd ../homebrew-ctop && git add Formula/ctop.rb \
-		&& git commit -m "[CHG] Update ctop formula to $$(cat ../ctop/VERSION)" \
+	@test -d "$(TAP_DIR)/.git" || { echo "homebrew-ctop checkout not found at $(TAP_DIR), set TAP_DIR=<path>"; exit 1; }
+	@cp homebrew-tap/Formula/ctop.rb "$(TAP_DIR)/Formula/ctop.rb"
+	@cd "$(TAP_DIR)" && git add Formula/ctop.rb \
+		&& git commit -m "[CHG] Update ctop formula to $(VERSION)" \
 		&& git push origin main
 	@echo "✅ homebrew-ctop updated and pushed"
 
