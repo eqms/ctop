@@ -33,3 +33,16 @@ func percent(val float64, total float64) int {
 	}
 	return round((val / total) * 100)
 }
+
+// memUsage returns the used memory as shown by "docker stats", i.e. without
+// file cache that can be reclaimed. Only cgroup v1 has a total for that.
+func memUsage(usage, totalInactiveFile, inactiveFile uint64) int64 {
+	cache := totalInactiveFile
+	if cache == 0 {
+		cache = inactiveFile
+	}
+	if cache < usage {
+		usage -= cache
+	}
+	return int64(usage)
+}

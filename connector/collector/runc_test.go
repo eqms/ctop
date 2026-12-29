@@ -21,3 +21,21 @@ func TestRuncReadIncludesIOOfAllDevices(t *testing.T) {
 		t.Errorf("read/write = %d/%d, want 300/30", st.IOBytesRead, st.IOBytesWrite)
 	}
 }
+
+func TestRuncReadMemWithoutInactiveCache(t *testing.T) {
+	for name, stats := range map[string]map[string]uint64{
+		"cgroup v1": {"total_inactive_file": 400, "inactive_file": 100},
+		"cgroup v2": {"inactive_file": 400},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cg := cgroups.NewStats()
+			cg.MemoryStats.Usage = cgroups.MemoryData{Usage: 1000, Limit: 2000}
+			cg.MemoryStats.Stats = stats
+			var st runcStats
+			st.ReadMem(cg)
+			if st.MemUsage != 600 {
+				t.Errorf("usage = %d, want 600", st.MemUsage)
+			}
+		})
+	}
+}

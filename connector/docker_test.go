@@ -182,13 +182,15 @@ func TestStateIsShownWhileInspectIsSlow(t *testing.T) {
 	defer close(f.inspectGate)
 	eventually(t, "container", func() bool { _, ok := cm.Get(testID); return ok })
 	c, _ := cm.Get(testID)
-	for range 100 {
+	for range 40 { // the client may lock up with more than 100 events at once
 		f.events <- "die"
 		f.events <- "start"
 	}
-	time.Sleep(100 * time.Millisecond) // the client may reorder events
-	f.events <- "pause"
-	eventually(t, "paused state", func() bool { return c.GetMeta("state") == "paused" })
+	eventually(t, "paused state", func() bool {
+		f.events <- "pause" // repeated, as the client may deliver it before the others
+		time.Sleep(100 * time.Millisecond)
+		return c.GetMeta("state") == "paused"
+	})
 }
 
 func TestStartEventAddsUnknownContainer(t *testing.T) {

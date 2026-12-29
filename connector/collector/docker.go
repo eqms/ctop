@@ -1,7 +1,9 @@
 package collector
 
 import (
+	"context"
 	"strings"
+	"time"
 
 	"github.com/eqms/ctop/models"
 	api "github.com/fsouza/go-dockerclient"
@@ -10,12 +12,13 @@ import (
 // Docker collector
 type Docker struct {
 	lifecycle
-	id     string
-	client *api.Client
+	id      string
+	client  *api.Client
+	timeout time.Duration // longest time without a sample
 }
 
 func NewDocker(client *api.Client, id string) *Docker {
-	return &Docker{id: id, client: client}
+	return &Docker{id: id, client: client, timeout: 15 * time.Second}
 }
 
 func (c *Docker) Start() {
@@ -24,13 +27,15 @@ func (c *Docker) Start() {
 		return
 	}
 	stats := make(chan *api.Stats) // closed by the client when the stream ends
+	ctx, cancel := context.WithCancel(context.Background())
 
 	go func() {
 		opts := api.StatsOptions{
-			ID:     c.id,
-			Stats:  stats,
-			Stream: true,
-			Done:   r.stop,
+			ID:      c.id,
+			Stats:   stats,
+			Stream:  true,
+			Done:    r.stop,
+			Context: ctx,
 		}
 		if err := c.client.Stats(opts); err != nil {
 			log.Warningf("collecting stats for container %s: %s", c.id, err)
@@ -39,15 +44,34 @@ func (c *Docker) Start() {
 
 	go func() {
 		defer r.finish()
+		defer cancel()
+		defer log.Infof("collector stopped for container: %s", c.id)
+		// the client blocks forever if it fails to connect
+		timeout := time.NewTimer(c.timeout)
+		defer timeout.Stop()
+
 		var st dockerStats
-		for s := range stats {
-			st.ReadCPU(s)
-			st.ReadMem(s)
-			st.ReadNet(s)
-			st.ReadIO(s)
-			r.send(st.Metrics) // keep draining stats when stopped
+		for {
+			select {
+			case s, ok := <-stats:
+				if !ok {
+					return
+				}
+				st.ReadCPU(s)
+				st.ReadMem(s)
+				st.ReadNet(s)
+				st.ReadIO(s)
+				r.send(st.Metrics) // keep draining stats when stopped
+				timeout.Reset(c.timeout)
+			case <-timeout.C:
+				log.Warningf("no stats received for container %s", c.id)
+				go func() {
+					for range stats { // let the client finish if it still can
+					}
+				}()
+				return
+			}
 		}
-		log.Infof("collector stopped for container: %s", c.id)
 	}()
 
 	log.Infof("collector started for container: %s", c.id)
@@ -83,7 +107,8 @@ func (c *dockerStats) ReadCPU(stats *api.Stats) {
 }
 
 func (c *dockerStats) ReadMem(stats *api.Stats) {
-	c.MemUsage = int64(stats.MemoryStats.Usage - stats.MemoryStats.Stats.Cache)
+	mem := stats.MemoryStats
+	c.MemUsage = memUsage(mem.Usage, mem.Stats.TotalInactiveFile, mem.Stats.InactiveFile)
 	c.MemLimit = int64(stats.MemoryStats.Limit)
 	c.MemPercent = percent(float64(c.MemUsage), float64(c.MemLimit))
 }
