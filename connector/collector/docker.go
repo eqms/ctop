@@ -1,6 +1,8 @@
 package collector
 
 import (
+	"strings"
+
 	"github.com/eqms/ctop/models"
 	api "github.com/fsouza/go-dockerclient"
 )
@@ -98,10 +100,10 @@ func (c *dockerStats) ReadNet(stats *api.Stats) {
 func (c *dockerStats) ReadIO(stats *api.Stats) {
 	var read, write int64
 	for _, blk := range stats.BlkioStats.IOServiceBytesRecursive {
-		if blk.Op == "Read" {
+		switch strings.ToLower(blk.Op) { // capitalized with cgroup v1 only
+		case "read":
 			read += int64(blk.Value)
-		}
-		if blk.Op == "Write" {
+		case "write":
 			write += int64(blk.Value)
 		}
 	}

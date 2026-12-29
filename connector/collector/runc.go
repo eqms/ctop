@@ -52,10 +52,7 @@ func (c *Runc) collect(r *run) {
 			return
 		}
 
-		st.ReadCPU(stats.CgroupStats)
-		st.ReadMem(stats.CgroupStats)
-		st.ReadNet(stats.Interfaces)
-
+		st.Read(stats)
 		if !r.send(st.Metrics) {
 			return
 		}
@@ -72,6 +69,13 @@ type runcStats struct {
 	models.Metrics
 	lastCpu    float64
 	lastSysCpu float64
+}
+
+func (c *runcStats) Read(stats *libcontainer.Stats) {
+	c.ReadCPU(stats.CgroupStats)
+	c.ReadMem(stats.CgroupStats)
+	c.ReadNet(stats.Interfaces)
+	c.ReadIO(stats.CgroupStats)
 }
 
 func (c *runcStats) ReadCPU(stats *cgroups.Stats) {
@@ -112,10 +116,10 @@ func (c *runcStats) ReadIO(stats *cgroups.Stats) {
 	var read, write int64
 	for _, blk := range stats.BlkioStats.IoServiceBytesRecursive {
 		if blk.Op == "Read" {
-			read = int64(blk.Value)
+			read += int64(blk.Value)
 		}
 		if blk.Op == "Write" {
-			write = int64(blk.Value)
+			write += int64(blk.Value)
 		}
 	}
 	c.IOBytesRead, c.IOBytesWrite = read, write
