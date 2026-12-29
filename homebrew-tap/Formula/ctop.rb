@@ -8,20 +8,20 @@
 class Ctop < Formula
   desc "Top-like interface for container metrics"
   homepage "https://github.com/eqms/ctop"
-  version "0.8.9"
+  version "0.8.10"
   license "MIT"
 
   on_macos do
     if Hardware::CPU.arm?
       url "https://github.com/eqms/ctop/releases/download/v#{version}/ctop-#{version}-darwin-arm64"
-      sha256 "15f9aaa3192673b104465aed05bdf67ff80eba99508d4910cf4907d122dd9aef"
+      sha256 "2b2a1748e1422337f3e2b0a0b20cff581d3f6ffbea7553ed80c4b0510c479dd2"
 
       def install
         bin.install "ctop-#{version}-darwin-arm64" => "ctop"
       end
     else
       url "https://github.com/eqms/ctop/releases/download/v#{version}/ctop-#{version}-darwin-amd64"
-      sha256 "214b7cb52f9402dd925c0293dba84d33aaf850f730b86f7a964c7bd725f0ef50"
+      sha256 "a8bc52fc70751c7f0a12134b67dcd1cd81cb1e2458c223d5abf6d897d8abd190"
 
       def install
         bin.install "ctop-#{version}-darwin-amd64" => "ctop"
@@ -32,14 +32,14 @@ class Ctop < Formula
   on_linux do
     if Hardware::CPU.arm?
       url "https://github.com/eqms/ctop/releases/download/v#{version}/ctop-#{version}-linux-arm64"
-      sha256 "861c1d400c595cf359226f9ecd49ff40fa3bf3fddf4b783255a9fb2b69c67c62"
+      sha256 "5b28bc68ed89b8706f01e1fb107af1ac2ec727a907c1f194cd13ba8f42899568"
 
       def install
         bin.install "ctop-#{version}-linux-arm64" => "ctop"
       end
     else
       url "https://github.com/eqms/ctop/releases/download/v#{version}/ctop-#{version}-linux-amd64"
-      sha256 "f2ddcc7efe8beffe4c315efe369f5c9c579dee088d34f04df11369ba48657536"
+      sha256 "f117787fa504321c26b445b77bf6334ec750d8ce671284aba6c49232139c2f19"
 
       def install
         bin.install "ctop-#{version}-linux-amd64" => "ctop"
