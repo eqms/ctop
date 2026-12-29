@@ -3,6 +3,7 @@
 package collector
 
 import (
+	"math"
 	"testing"
 
 	"github.com/opencontainers/cgroups"
@@ -37,5 +38,18 @@ func TestRuncReadMemWithoutInactiveCache(t *testing.T) {
 				t.Errorf("usage = %d, want 600", st.MemUsage)
 			}
 		})
+	}
+}
+
+// Without a limit, cgroup v2 reports the largest possible value.
+func TestRuncMemLimitDefaultsToSystemMemory(t *testing.T) {
+	for _, limit := range []uint64{math.MaxUint64, math.MaxInt64} {
+		cg := cgroups.NewStats()
+		cg.MemoryStats.Usage = cgroups.MemoryData{Usage: uint64(sysMemTotal) / 2, Limit: limit}
+		var st runcStats
+		st.ReadMem(cg)
+		if st.MemLimit != sysMemTotal || st.MemPercent != 50 {
+			t.Errorf("limit %d: got %d (%d%%), want %d (50%%)", limit, st.MemLimit, st.MemPercent, sysMemTotal)
+		}
 	}
 }

@@ -98,7 +98,7 @@ func (c *runcStats) ReadMem(stats *cgroups.Stats) {
 	mem := stats.MemoryStats
 	c.MemUsage = memUsage(mem.Usage.Usage, mem.Stats["total_inactive_file"], mem.Stats["inactive_file"])
 	c.MemLimit = int64(stats.MemoryStats.Usage.Limit)
-	if c.MemLimit > sysMemTotal && sysMemTotal > 0 {
+	if sysMemTotal > 0 && (c.MemLimit < 0 || c.MemLimit > sysMemTotal) { // no limit
 		c.MemLimit = sysMemTotal
 	}
 	c.MemPercent = percent(float64(c.MemUsage), float64(c.MemLimit))
