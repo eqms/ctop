@@ -2,11 +2,11 @@ package connector
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/hako/durafmt"
 
 	"github.com/eqms/ctop/connector/collector"
 	"github.com/eqms/ctop/connector/manager"
@@ -34,7 +34,9 @@ type StatusUpdate struct {
 type Docker struct {
 	client       *api.Client
 	containers   map[string]*container.Container
-	needsRefresh chan string // container IDs requiring refresh
+	refreshLock  sync.Mutex
+	refreshIDs   map[string]struct{} // container IDs requiring refresh
+	needsRefresh chan struct{}       // signals new refreshIDs
 	statuses     chan StatusUpdate
 	closed       chan struct{}
 	lock         sync.RWMutex
@@ -49,7 +51,8 @@ func NewDocker() (Connector, error) {
 	cm := &Docker{
 		client:       client,
 		containers:   make(map[string]*container.Container),
-		needsRefresh: make(chan string, 60),
+		refreshIDs:   make(map[string]struct{}),
+		needsRefresh: make(chan struct{}, 1),
 		statuses:     make(chan StatusUpdate, 60),
 		closed:       make(chan struct{}),
 		lock:         sync.RWMutex{},
@@ -80,7 +83,8 @@ func (cm *Docker) Wait() struct{} { return <-cm.closed }
 // Docker events watcher
 func (cm *Docker) watchEvents() {
 	log.Info("docker event listener starting")
-	events := make(chan *api.APIEvents)
+	// the client drops events that cannot be delivered at once
+	events := make(chan *api.APIEvents, 1024)
 	opts := api.EventsOptions{Filters: map[string][]string{
 		"type":  {"container"},
 		"event": {"create", "start", "health_status", "pause", "unpause", "stop", "die", "destroy"},
@@ -106,7 +110,8 @@ func (cm *Docker) watchEvents() {
 			if log.IsDebugEnabled() {
 				log.Debugf("handling docker event: action=create id=%s", e.ID)
 			}
-			cm.needsRefresh <- e.ID
+			cm.MustGet(e.ID)
+			cm.queueRefresh(e.ID)
 		case "destroy":
 			if log.IsDebugEnabled() {
 				log.Debugf("handling docker event: action=destroy id=%s", e.ID)
@@ -119,19 +124,26 @@ func (cm *Docker) watchEvents() {
 				if log.IsDebugEnabled() {
 					log.Debugf("handling docker event: action=%s id=%s %s", actionName, e.ID, status)
 				}
+				if actionName == "start" {
+					cm.MustGet(e.ID)
+				}
 				cm.statuses <- StatusUpdate{e.ID, "status", status}
 			}
 		}
 	}
 	log.Info("docker event listener exited")
 	close(cm.closed)
+	for _, c := range cm.snapshot() {
+		c.Close()
+	}
 }
 
 func portsFormat(ports map[api.Port][]api.PortBinding) string {
 	var exposed []string
 	var published []string
 
-	for k, v := range ports {
+	for _, k := range slices.Sorted(maps.Keys(ports)) {
+		v := ports[k]
 		if len(v) == 0 {
 			exposed = append(exposed, string(k))
 			continue
@@ -146,11 +158,8 @@ func portsFormat(ports map[api.Port][]api.PortBinding) string {
 }
 
 func webPort(ports map[api.Port][]api.PortBinding) string {
-	for _, v := range ports {
-		if len(v) == 0 {
-			continue
-		}
-		for _, binding := range v {
+	for _, k := range slices.Sorted(maps.Keys(ports)) {
+		for _, binding := range ports[k] {
 			publishedIp := binding.HostIP
 			if publishedIp == "0.0.0.0" {
 				publishedIp = "localhost"
@@ -165,8 +174,8 @@ func webPort(ports map[api.Port][]api.PortBinding) string {
 func ipsFormat(networks map[string]api.ContainerNetwork) string {
 	var ips []string
 
-	for k, v := range networks {
-		s := fmt.Sprintf("%s:%s", k, v.IPAddress)
+	for _, k := range slices.Sorted(maps.Keys(networks)) {
+		s := fmt.Sprintf("%s:%s", k, networks[k].IPAddress)
 		ips = append(ips, s)
 	}
 
@@ -187,12 +196,13 @@ func (cm *Docker) refresh(c *container.Container) {
 	c.SetMeta("image", insp.Config.Image)
 	c.SetMeta("IPs", ipsFormat(insp.NetworkSettings.Networks))
 	c.SetMeta("ports", portsFormat(insp.NetworkSettings.Ports))
-	webPort := webPort(insp.NetworkSettings.Ports)
-	if webPort != "" {
-		c.SetMeta("Web Port", webPort)
-	}
+	c.SetMeta("Web Port", webPort(insp.NetworkSettings.Ports))
 	c.SetMeta("created", insp.Created.Format("Mon Jan 02 15:04:05 2006"))
-	c.SetMeta("uptime", calcUptime(insp))
+	finished := insp.State.FinishedAt // of the previous run, if running
+	if insp.State.Running {
+		finished = time.Time{}
+	}
+	c.SetRuntime(insp.State.StartedAt, finished)
 	c.SetMeta("health", insp.State.Health.Status)
 	c.SetMeta("restarts", fmt.Sprintf("%d", insp.RestartCount))
 	c.SetMeta("[ENV-VAR]", redact.JoinEnv(insp.Config.Env))
@@ -212,15 +222,6 @@ func (cm *Docker) inspect(id string) (insp *api.Container, found bool, failed bo
 	return c, true, false
 }
 
-func calcUptime(insp *api.Container) string {
-	endTime := insp.State.FinishedAt
-	if endTime.IsZero() || insp.State.Running {
-		endTime = time.Now()
-	}
-	uptime := endTime.Sub(insp.State.StartedAt)
-	return durafmt.Parse(uptime).LimitFirstN(1).String()
-}
-
 // Mark all container IDs for refresh
 func (cm *Docker) refreshAll() {
 	opts := api.ListContainersOptions{All: true}
@@ -234,16 +235,34 @@ func (cm *Docker) refreshAll() {
 		c := cm.MustGet(i.ID)
 		c.SetMeta("name", shortName(i.Names[0]))
 		c.SetState(i.State)
-		cm.needsRefresh <- c.Id
+		cm.queueRefresh(c.Id)
+	}
+}
+
+// queueRefresh marks a container ID for refresh without waiting for it
+func (cm *Docker) queueRefresh(id string) {
+	cm.refreshLock.Lock()
+	cm.refreshIDs[id] = struct{}{}
+	cm.refreshLock.Unlock()
+	select {
+	case cm.needsRefresh <- struct{}{}:
+	default: // already signaled
 	}
 }
 
 func (cm *Docker) Loop() {
 	for {
 		select {
-		case id := <-cm.needsRefresh:
-			c := cm.MustGet(id)
-			cm.refresh(c)
+		case <-cm.needsRefresh:
+			cm.refreshLock.Lock()
+			ids := cm.refreshIDs
+			cm.refreshIDs = make(map[string]struct{})
+			cm.refreshLock.Unlock()
+			for id := range ids {
+				if c, ok := cm.Get(id); ok { // else removed meanwhile
+					cm.refresh(c)
+				}
+			}
 		case <-cm.closed:
 			return
 		}
@@ -251,8 +270,14 @@ func (cm *Docker) Loop() {
 }
 
 func (cm *Docker) LoopStatuses() {
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
 	for {
 		select {
+		case <-tick.C:
+			for _, c := range cm.snapshot() {
+				c.RefreshUptime()
+			}
 		case statusUpdate := <-cm.statuses:
 			c, _ := cm.Get(statusUpdate.Cid)
 			if c != nil {
@@ -260,6 +285,8 @@ func (cm *Docker) LoopStatuses() {
 					c.SetMeta("health", statusUpdate.Status)
 				} else {
 					c.SetState(statusUpdate.Status)
+					// addresses, ports and times change with the state
+					cm.queueRefresh(c.Id)
 				}
 			}
 		case <-cm.closed:
@@ -297,19 +324,24 @@ func (cm *Docker) Get(id string) (*container.Container, bool) {
 // Remove containers by ID
 func (cm *Docker) delByID(id string) {
 	cm.lock.Lock()
+	c, ok := cm.containers[id]
 	delete(cm.containers, id)
 	cm.lock.Unlock()
+	if ok {
+		c.Close()
+	}
 	log.Infof("removed dead container: %s", id)
 }
 
-// Docker implements Connector
-func (cm *Docker) All() (containers container.Containers) {
+func (cm *Docker) snapshot() container.Containers {
 	cm.lock.RLock()
-	for _, c := range cm.containers {
-		containers = append(containers, c)
-	}
-	cm.lock.RUnlock()
+	defer cm.lock.RUnlock()
+	return slices.Collect(maps.Values(cm.containers))
+}
 
+// Docker implements Connector
+func (cm *Docker) All() container.Containers {
+	containers := cm.snapshot()
 	containers.Sort()
 	containers.Filter()
 	return containers

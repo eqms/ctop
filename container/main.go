@@ -3,6 +3,9 @@ package container
 import (
 	"maps"
 	"sync"
+	"time"
+
+	"github.com/hako/durafmt"
 
 	"github.com/eqms/ctop/connector/collector"
 	"github.com/eqms/ctop/connector/manager"
@@ -20,6 +23,10 @@ const (
 	running = "running"
 )
 
+// retryDelay is the pause before collecting again after a stream has ended
+// although the container is running, e.g. because a request failed.
+const retryDelay = 2 * time.Second
+
 // Metrics and metadata representing a container
 //
 // Connector goroutines update it while the UI goroutine reads it. Widgets and
@@ -32,12 +39,15 @@ type Container struct {
 	manager   manager.Manager
 
 	stateMu sync.Mutex // serializes state changes with collector start/stop
+	closed  bool       // guarded by stateMu
 
-	mu      sync.RWMutex // guards the fields below and assigning Widgets
-	metrics models.Metrics
-	meta    models.Meta
-	updater cwidgets.WidgetUpdater
-	stream  chan models.Metrics // the one metrics are taken from
+	mu       sync.RWMutex // guards the fields below and assigning Widgets
+	metrics  models.Metrics
+	meta     models.Meta
+	updater  cwidgets.WidgetUpdater
+	stream   chan models.Metrics // the one metrics are taken from
+	started  time.Time           // zero if never started
+	finished time.Time           // zero while running
 }
 
 func New(id string, collector collector.Collector, manager manager.Manager) *Container {
@@ -107,13 +117,79 @@ func (c *Container) SetState(s string) {
 
 	c.SetMeta("state", s)
 	// start collector, if needed
-	if s == running && !c.collector.Running() {
-		c.collector.Start()
-		c.Read(c.collector.Stream())
+	if s == running && !c.closed && !c.collector.Running() {
+		c.collect()
 	}
 	// stop collector, if needed
 	if s != running && c.collector.Running() {
 		c.collector.Stop()
+	}
+}
+
+// collect starts the collector, and again if its stream ends while the
+// container is running. The caller must hold stateMu.
+func (c *Container) collect() {
+	c.collector.Start()
+	ended := c.Read(c.collector.Stream())
+	go func() {
+		<-ended
+		time.Sleep(retryDelay)
+
+		c.stateMu.Lock()
+		defer c.stateMu.Unlock()
+		if !c.closed && c.GetMeta("state") == running && !c.collector.Running() {
+			log.Infof("collecting again for container: %s", c.Id)
+			c.collect()
+		}
+	}()
+}
+
+// Close ends collecting for good, once the container or its connector is gone
+func (c *Container) Close() {
+	c.stateMu.Lock()
+	defer c.stateMu.Unlock()
+	c.closed = true
+	c.collector.Stop()
+}
+
+// SetRuntime sets when the container was started and has finished, the latter
+// being zero while it is running.
+func (c *Container) SetRuntime(started, finished time.Time) {
+	c.mu.Lock()
+	c.started, c.finished = started, finished
+	c.mu.Unlock()
+	c.RefreshUptime()
+}
+
+// Uptime returns how long the container has been or was running
+func (c *Container) Uptime(now time.Time) time.Duration {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.uptime(now)
+}
+
+func (c *Container) uptime(now time.Time) time.Duration {
+	if c.started.IsZero() {
+		return 0
+	}
+	end := c.finished
+	if end.IsZero() {
+		end = now
+	}
+	return max(0, end.Sub(c.started)) // the clock of a remote host may be ahead
+}
+
+// RefreshUptime updates the displayed uptime
+func (c *Container) RefreshUptime() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var text string
+	if !c.started.IsZero() {
+		text = durafmt.Parse(c.uptime(time.Now()).Truncate(time.Second)).LimitFirstN(1).String()
+	}
+	if text != c.meta.Get("uptime") {
+		c.meta["uptime"] = text
+		c.updater.SetMeta(c.meta)
 	}
 }
 
@@ -146,6 +222,7 @@ func (c *Container) Read(stream chan models.Metrics) <-chan struct{} {
 		if c.stream == stream {
 			c.metrics = models.NewMetrics()
 			c.Widgets.Reset()
+			c.Widgets.SetMeta(c.meta) // still valid, but cleared as well
 		}
 	}()
 	log.Infof("reader started for container: %s", c.Id)

@@ -3,6 +3,7 @@ package container
 import (
 	"regexp"
 	"sort"
+	"time"
 
 	"github.com/eqms/ctop/config"
 )
@@ -80,8 +81,9 @@ var Sorters = map[string]sortMethod{
 	},
 	"uptime": func(c1, c2 *Container) bool {
 		// Use secondary sort method if equal values
-		c1Uptime := c1.GetMeta("uptime")
-		c2Uptime := c2.GetMeta("uptime")
+		now := time.Now() // one time for both, or equal values would differ
+		c1Uptime := c1.Uptime(now)
+		c2Uptime := c2.Uptime(now)
 		if c1Uptime == c2Uptime {
 			return nameSorter(c1, c2)
 		}

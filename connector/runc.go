@@ -156,6 +156,11 @@ func (cm *Runc) refreshAll() {
 	if err != nil {
 		log.Errorf("%s (%T)", err.Error(), err)
 		close(cm.closed)
+		cm.lock.RLock()
+		defer cm.lock.RUnlock()
+		for _, c := range cm.containers {
+			c.Close()
+		}
 		return
 	}
 
@@ -226,9 +231,13 @@ func (cm *Runc) MustGet(id string) *container.Container {
 // Remove containers by ID
 func (cm *Runc) delByID(id string) {
 	cm.lock.Lock()
+	c, ok := cm.containers[id]
 	delete(cm.containers, id)
 	delete(cm.libContainers, id)
 	cm.lock.Unlock()
+	if ok {
+		c.Close()
+	}
 	log.Infof("removed dead container: %s", id)
 }
 
