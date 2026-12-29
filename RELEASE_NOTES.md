@@ -6,6 +6,23 @@
 
 ## Deutsche Release Notes
 
+### v0.8.10 (2026-12-29)
+
+#### Bugfixes
+- **Speicher wie bei `docker stats`**: Auf Hosts mit cgroup v2 zählte ctop wiederverwendbaren Dateicache als belegten Speicher mit (im Test 309M statt 9M), bei runC immer. Unter cgroup v1 rechnet ctop jetzt ebenfalls wie `docker stats` und zeigt dadurch oft etwas mehr an als bisher
+- **I/O unter cgroup v2**: Die Spalte zeigte bei Docker immer `0B / 0B`. Bei runC-Containern wurde I/O bisher gar nicht ausgewertet
+- **Leere Messwerte**: Nach einer fehlgeschlagenen Abfrage blieben die Werte leer, bis der Container neu startete, und auch Name, IPs und Ports konnten verschwinden. ctop fragt jetzt von selbst erneut ab, und die Angaben zum Container bleiben stehen
+- **IPs, Ports und Uptime**: Sie werden nach jedem Start und Stopp eines Containers neu eingelesen, und die Uptime läuft mit. Nie gestartete Container zeigen keine Uptime mehr statt `292 years`
+- **Sortierung nach Uptime**: Sie richtet sich nach der Dauer statt nach dem Text, `2 weeks` steht also vor `30 minutes`
+- **runC ohne Speicherlimit**: Als Limit erscheint der Systemspeicher statt `-1B`
+
+#### Intern
+- Aktualisiert: runc 1.5.4, cgroups 0.1.2, termbox-go 1.1.2, go-runewidth 0.0.34 und die GitHub Actions der CI
+- Neue Tests für den Docker-Connector gegen einen nachgebildeten Docker-Server
+- `make update-homebrew` findet das Tap-Verzeichnis wieder
+
+---
+
 ### v0.8.9 (2026-12-28)
 
 #### Sicherheit
@@ -148,6 +165,23 @@ Erster Release des gepflegten Forks von [bcicen/ctop](https://github.com/bcicen/
 ---
 
 ## English Release Notes
+
+### v0.8.10 (2026-12-29)
+
+#### Bug Fixes
+- **Memory as in `docker stats`**: on hosts with cgroup v2, ctop counted reclaimable file cache as used memory (309M instead of 9M in our test), for runC always. With cgroup v1, ctop now uses the same formula as `docker stats` too and therefore often shows slightly more than before
+- **I/O with cgroup v2**: the column always showed `0B / 0B` for Docker. For runC containers, I/O was not evaluated at all
+- **Empty metrics**: after a failed request the values stayed empty until the container was restarted, and its name, IPs and ports could disappear as well. ctop now tries again on its own, and the container details stay visible
+- **IPs, ports and uptime**: they are read again whenever a container starts or stops, and the uptime keeps counting. Containers that were never started no longer show an uptime of `292 years`
+- **Sorting by uptime**: containers are sorted by duration instead of by text, so `2 weeks` comes before `30 minutes`
+- **runC without a memory limit**: the system memory is shown as the limit instead of `-1B`
+
+#### Internal
+- Updated: runc 1.5.4, cgroups 0.1.2, termbox-go 1.1.2, go-runewidth 0.0.34 and the GitHub Actions used by CI
+- New tests of the Docker connector against a simulated Docker server
+- `make update-homebrew` finds the tap checkout again
+
+---
 
 ### v0.8.9 (2026-12-28)
 
