@@ -29,7 +29,7 @@ There is no manual release. Everything fires from a `v*` tag on master.
 
 ```bash
 # 1. bump file + notes
-echo "0.8.7" > VERSION
+printf "0.8.7" > VERSION      # no trailing newline
 # edit RELEASE_NOTES.md — bilingual, DE section first, then EN, each under its own H2
 # 2. commit + push
 git commit -am "[CHG] Release v0.8.7: ..."
@@ -37,11 +37,13 @@ git push origin master
 # 3. tag triggers everything
 git tag v0.8.7
 git push origin v0.8.7
+# 4. after CI is green: fetch the formula commit, publish it to the tap repo
+git pull --ff-only && make update-homebrew
 ```
 
 The `v*` tag on push triggers `.github/workflows/ci.yml`:
 - `build` matrix → 5 binaries uploaded as artifacts
-- `release` → `softprops/action-gh-release@v2` creates the GitHub Release with `generate_release_notes: true` and all binaries + `sha256sums.txt` attached
+- `release` → `softprops/action-gh-release` creates the GitHub Release with `generate_release_notes: true` and all binaries + `sha256sums.txt` attached
 - `docker` → builds `ghcr.io/eqms/ctop:<version>` and `:latest` for linux/amd64+arm64
 - `homebrew` → computes SHAs of the 4 unix binaries, patches `homebrew-tap/Formula/ctop.rb`, and auto-commits `[CHG] Update Homebrew formula to <version>` back to master as `github-actions[bot]`
 
@@ -64,9 +66,9 @@ The `VERSION` file is the single source of truth. `main.go` reads its value via 
 `connector/main.go` defines a registry: each backend calls `init() { enabled["name"] = NewX }`. `ByName(name)` wraps the constructor in a `ConnectorSuper` which handles reconnect loops — the TUI layer only sees `ConnectorSuper.Get()` returning `(Connector, error)`. A connector must implement `All() container.Containers`, `Get(id) (*container.Container, bool)`, `Wait() struct{}`.
 
 Backends:
-- `connector/docker.go` — Docker via `fsouza/go-dockerclient` (+ its transitive `docker/docker`). Cross-platform.
+- `connector/docker.go` — Docker via `fsouza/go-dockerclient` (+ its transitive `moby/moby` client). Cross-platform.
 - `connector/runc.go` — runC via `github.com/opencontainers/runc/libcontainer` **v1.4+ API** (`libcontainer.Load(root, id)`, no Factory). Linux-only. cgroup stats come from `github.com/opencontainers/cgroups` (extracted from runc in v1.2+).
-- `connector/mock.go` — synthetic data for `run-dev`. Used when `CTOP_CONNECTOR=mock` or similar.
+- `connector/mock.go` — synthetic data, selected with `-connector mock`. Not in release builds (`//go:build !release`).
 
 ### Compact columns are a registry, not hardcoded
 
@@ -80,7 +82,7 @@ Backends:
 
 ## Conventions
 
-- Commit prefixes (enforced by CI's release-notes parsing): `[ADD]` new feature, `[CHG]` modification, `[FIX]` bugfix. Use `[CHG]` for dep upgrades and CI changes.
+- Commit prefixes: `[ADD]` new feature, `[CHG]` modification, `[FIX]` bugfix. Use `[CHG]` for dep upgrades and CI changes.
 - `RELEASE_NOTES.md` is bilingual: `## Deutsche Release Notes` first, `## English Release Notes` second, each with `### v<x.y.z> (YYYY-MM-DD)` sections. Both sides must be updated for every release.
 - Go version in `go.mod` follows the actively supported release line. Bump both `go.mod` and all three `go-version:` entries in `.github/workflows/ci.yml` together.
 - The `// +build` legacy constraint coexists with `//go:build` on existing Linux-only files — leave the legacy line in place when editing.
